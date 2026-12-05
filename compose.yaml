@@ -1,0 +1,19 @@
+services:
+  bot:
+    build:
+      context: .
+    init: true
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      DATA_FILE: /app/data/data.json
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - bot-data:/app/data
+
+volumes:
+  bot-data:
