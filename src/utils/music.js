@@ -2,10 +2,12 @@ const { DisTube, Events } = require('distube');
 const { SpotifyPlugin } = require('@distube/spotify');
 const { YouTubePlugin } = require('@distube/youtube');
 const { YtDlpPlugin } = require('@distube/yt-dlp');
-const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const ffmpegPath = require('ffmpeg-static');
+const path = require('path');
 const embeds = require('./embeds');
 const skipVotes = new Map();
+const activeMusicMessages = new Map();
 
 function trim(value, length = 256) {
   const text = String(value || '');
@@ -27,9 +29,9 @@ function ordinal(number) {
 function musicControls() {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId('music_previous').setEmoji('⏮️').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('music_toggle').setEmoji('⏯️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('music_pause').setEmoji('⏸️').setStyle(ButtonStyle.Secondary),
+    new ButtonBuilder().setCustomId('music_play').setEmoji('▶️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('music_skip').setEmoji('⏭️').setStyle(ButtonStyle.Secondary),
-    new ButtonBuilder().setCustomId('music_stop').setEmoji('⏹️').setStyle(ButtonStyle.Secondary),
     new ButtonBuilder().setCustomId('music_repeat').setEmoji('🔁').setStyle(ButtonStyle.Secondary),
   );
 }
@@ -38,6 +40,7 @@ function playingEmbed(queue, song) {
   const artist = trim(song?.uploader?.name || 'Unknown artist', 200);
   const queueSize = Math.max(1, queue.songs.length);
   return embeds.custom()
+    .setAuthor({ name: 'Spotify', iconURL: 'attachment://spotify.png' })
     .setDescription(
       `🟢 Now playing **${linkText(song)}** by **${artist}**\n\n` +
       `Queued by ${song.user ? `<@${song.user.id}>` : 'an unknown user'} • ` +
@@ -49,9 +52,30 @@ async function sendMusicEmbed(queue, payload) {
   if (!queue.textChannel) return;
   try {
     const result = payload.data?.description !== undefined ? { embeds: [payload] } : payload;
-    await queue.textChannel.send({ allowedMentions: { parse: ['users'] }, ...result });
+    const isPlayer = result.components?.length > 0;
+    const message = await queue.textChannel.send({
+      allowedMentions: { parse: ['users'] },
+      ...(isPlayer && { files: [new AttachmentBuilder(path.join(__dirname, '..', 'assets', 'spotify.png'), { name: 'spotify.png' })] }),
+      ...result,
+    });
+    if (isPlayer) activeMusicMessages.set(queue.id, message);
   } catch (error) {
     console.error(`Could not send music update in guild ${queue.id}:`, error);
+  }
+}
+
+async function disableMusicControls(queue) {
+  const message = activeMusicMessages.get(queue.id);
+  activeMusicMessages.delete(queue.id);
+  if (!message) return;
+  try {
+    await message.edit({
+      components: message.components.map((row) => ActionRowBuilder.from(row).setComponents(
+        row.components.map((component) => ButtonBuilder.from(component).setDisabled(true)),
+      )),
+    });
+  } catch (error) {
+    console.error(`Could not disable music controls in guild ${queue.id}:`, error);
   }
 }
 
@@ -75,8 +99,9 @@ function setupMusic(client) {
     ffmpeg: { path: ffmpegPath },
   });
 
-  distube.on(Events.PLAY_SONG, (queue, song) => {
-    sendMusicEmbed(queue, {
+  distube.on(Events.PLAY_SONG, async (queue, song) => {
+    await disableMusicControls(queue);
+    await sendMusicEmbed(queue, {
       embeds: [playingEmbed(queue, song)],
       components: [musicControls()],
     });
@@ -95,7 +120,8 @@ function setupMusic(client) {
       `from **${trim(playlist.name || 'playlist', 200)}**`,
     ));
   });
-  distube.on(Events.FINISH, (queue) => {
+  distube.on(Events.FINISH, async (queue) => {
+    await disableMusicControls(queue);
     sendMusicEmbed(queue, embeds.info('The queue has finished.').setTitle('Queue finished'));
   });
   distube.on(Events.ERROR, (error, queue, song) => {
@@ -181,19 +207,21 @@ async function handleMusicInteraction(client, interaction) {
     if (interaction.customId === 'music_skip') {
       await interaction.deferReply({ ephemeral: true });
       await skipSong(interaction, client);
-    } else if (interaction.customId === 'music_toggle') {
-      if (queue.paused) await queue.resume();
-      else await queue.pause();
+    } else if (interaction.customId === 'music_pause') {
+      if (!queue.paused) await queue.pause();
       await interaction.reply({
-        embeds: [embeds.success(queue.paused ? 'Music paused.' : 'Music resumed.')],
+        embeds: [embeds.success('Music paused.')],
+        ephemeral: true,
+      });
+    } else if (interaction.customId === 'music_play') {
+      if (queue.paused) await queue.resume();
+      await interaction.reply({
+        embeds: [embeds.success('Music resumed.')],
         ephemeral: true,
       });
     } else if (interaction.customId === 'music_previous') {
       await queue.previous();
       await interaction.reply({ embeds: [embeds.success('Playing the previous track.')], ephemeral: true });
-    } else if (interaction.customId === 'music_stop') {
-      await queue.stop();
-      await interaction.reply({ embeds: [embeds.success('Music stopped and the queue was cleared.')], ephemeral: true });
     } else if (interaction.customId === 'music_repeat') {
       const enabled = queue.repeatMode === 0;
       queue.setRepeatMode(enabled ? 1 : 0);
@@ -211,4 +239,4 @@ async function handleMusicInteraction(client, interaction) {
   return true;
 }
 
-module.exports = { handleMusicInteraction, memberQueue, setupMusic, skipSong, trim };
+module.exports = { handleMusicInteraction, memberQueue, musicControls, setupMusic, skipSong, trim };
