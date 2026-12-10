@@ -2,12 +2,12 @@ const { DisTube, Events } = require('distube');
 const { SpotifyPlugin } = require('@distube/spotify');
 const { YouTubePlugin } = require('@distube/youtube');
 const { YtDlpPlugin } = require('@distube/yt-dlp');
-const { ActionRowBuilder, AttachmentBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const ffmpegPath = require('ffmpeg-static');
-const path = require('path');
 const embeds = require('./embeds');
 const skipVotes = new Map();
 const activeMusicMessages = new Map();
+const SPOTIFY_ICON = 'https://raw.githubusercontent.com/xSags/daash-bot/ccb295b/src/assets/spotify.png';
 
 function trim(value, length = 256) {
   const text = String(value || '');
@@ -40,7 +40,7 @@ function playingEmbed(queue, song) {
   const artist = trim(song?.uploader?.name || 'Unknown artist', 200);
   const queueSize = Math.max(1, queue.songs.length);
   return embeds.custom()
-    .setAuthor({ name: 'Spotify', iconURL: 'attachment://spotify.png' })
+    .setAuthor({ name: 'Spotify', iconURL: SPOTIFY_ICON })
     .setDescription(
       `🟢 Now playing **${linkText(song)}** by **${artist}**\n\n` +
       `Queued by ${song.user ? `<@${song.user.id}>` : 'an unknown user'} • ` +
@@ -55,7 +55,6 @@ async function sendMusicEmbed(queue, payload) {
     const isPlayer = result.components?.length > 0;
     const message = await queue.textChannel.send({
       allowedMentions: { parse: ['users'] },
-      ...(isPlayer && { files: [new AttachmentBuilder(path.join(__dirname, '..', 'assets', 'spotify.png'), { name: 'spotify.png' })] }),
       ...result,
     });
     if (isPlayer) activeMusicMessages.set(queue.id, message);
