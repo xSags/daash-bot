@@ -1,13 +1,102 @@
-const { DisTube, Events } = require('distube');
+const { DisTube, Events, Playlist, Song } = require('distube');
 const { SpotifyPlugin } = require('@distube/spotify');
-const { YouTubePlugin } = require('@distube/youtube');
 const { YtDlpPlugin } = require('@distube/yt-dlp');
+const { spawn } = require('child_process');
 const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const ffmpegPath = require('ffmpeg-static');
+const path = require('path');
 const embeds = require('./embeds');
 const skipVotes = new Map();
 const activeMusicMessages = new Map();
 const SPOTIFY_ICON = 'https://raw.githubusercontent.com/xSags/daash-bot/ccb295b/src/assets/spotify.png';
+const YT_DLP_PATH = path.join(
+  path.dirname(require.resolve('@distube/yt-dlp')),
+  '..',
+  'bin',
+  process.platform === 'win32' ? 'yt-dlp.exe' : 'yt-dlp',
+);
+
+function ytDlpInfo(url, extraArgs = []) {
+  return new Promise((resolve, reject) => {
+    const process = spawn(YT_DLP_PATH, [
+      url,
+      '--dump-single-json',
+      '--no-warnings',
+      '--prefer-free-formats',
+      '--skip-download',
+      '--simulate',
+      '--ignore-config',
+      ...extraArgs,
+    ], { windowsHide: true });
+    let stdout = '';
+    let stderr = '';
+    process.stdout.on('data', (chunk) => { stdout += chunk; });
+    process.stderr.on('data', (chunk) => { stderr += chunk; });
+    process.on('error', reject);
+    process.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(stderr.trim() || `yt-dlp exited with code ${code}`));
+        return;
+      }
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (error) {
+        reject(new Error(`Could not parse yt-dlp output: ${error.message}`));
+      }
+    });
+  });
+}
+
+function ytDlpSong(plugin, info, options) {
+  return new Song({
+    plugin,
+    source: info.extractor || 'youtube',
+    playFromSource: true,
+    id: String(info.id || ''),
+    name: info.title || info.fulltitle || 'Unknown track',
+    url: info.webpage_url || info.original_url,
+    isLive: Boolean(info.is_live),
+    thumbnail: info.thumbnail || info.thumbnails?.[0]?.url,
+    duration: info.is_live ? 0 : Number(info.duration || 0),
+    uploader: {
+      name: info.uploader || info.channel || 'Unknown artist',
+      url: info.uploader_url || info.channel_url,
+    },
+  }, options);
+}
+
+class ReliableYtDlpPlugin extends YtDlpPlugin {
+  async resolve(url, options) {
+    const info = await ytDlpInfo(url);
+    if (Array.isArray(info.entries)) {
+      const songs = info.entries
+        .filter(Boolean)
+        .map((entry) => ytDlpSong(this, entry, options));
+      if (!songs.length) return null;
+      return new Playlist({
+        source: info.extractor || 'youtube',
+        songs,
+        id: String(info.id || ''),
+        name: info.title || 'Search results',
+        url: info.webpage_url || url,
+        thumbnail: info.thumbnails?.[0]?.url,
+      }, options);
+    }
+    return ytDlpSong(this, info, options);
+  }
+
+  async searchSong(query, options) {
+    const result = await this.resolve(`ytsearch1:${query}`, options);
+    return result?.songs?.[0] || result || null;
+  }
+
+  async getStreamURL(song) {
+    if (!song.url) throw new Error('Cannot get a stream URL for an invalid song.');
+    const info = await ytDlpInfo(song.url, ['--format', 'ba/ba*']);
+    if (!info.url) throw new Error('yt-dlp did not return a playable audio stream.');
+    return info.url;
+  }
+}
 
 function trim(value, length = 256) {
   const text = String(value || '');
@@ -92,8 +181,7 @@ function setupMusic(client) {
           clientSecret: process.env.SPOTIFY_CLIENT_SECRET,
         },
       }),
-      new YouTubePlugin(),
-      new YtDlpPlugin({ update: false }),
+      new ReliableYtDlpPlugin({ update: false }),
     ],
     ffmpeg: { path: ffmpegPath },
   });
