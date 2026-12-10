@@ -5,6 +5,7 @@ const { MODULES, PUNISHMENTS, WATCHED_PERMISSIONS } = require('../../utils/antin
 const whitelist = require('./whitelist');
 const admin = require('./antinukeadmin');
 const { helpMenu } = require('../../utils/helpMenu');
+const { notice } = require('../../utils/presentation');
 
 const PUNISH = [...PUNISHMENTS, 'strip'];
 
@@ -30,7 +31,7 @@ function help(message, client, initial) {
     ...MODULES.map((name) => ({
       value: name, label: `antinuke ${name}`, title: `Command: antinuke ${name}`,
       description: moduleDescriptions[name], permission: '⚠️ Server Owner or Antinuke Admin',
-      syntax: `${prefix}antinuke ${name} setting:on punishment:ban`,
+      syntax: `${prefix}antinuke ${name} setting:on|off punishment:ban|kick|jail|stripstaff threshold:1-100 command_detection:true|false`,
       example: `${prefix}antinuke ${name} setting:on punishment:ban`,
     })),
     { value: 'whitelist', label: 'antinuke whitelist', title: 'Command: antinuke whitelist',
@@ -116,7 +117,7 @@ module.exports = {
   usage: 'antinuke <module|permissions|whitelist|admin|enable|disable|settings>',
   async execute(message, args, client) {
     if (!canManageAntinuke(message.guild, message.author.id))
-      return message.reply({ embeds: [embeds.error('Only the server owner or an antinuke administrator can use this.')] });
+      return message.reply(notice(message, 'You must be an **antinuke admin** to run this command.', { warning: true }));
 
     const cfg = db.guild(message.guild.id);
     if (!args.length || args[0].toLowerCase() === 'help' ||
@@ -143,7 +144,7 @@ module.exports = {
       if (args.length < 4) return help(message, client, 'permissions-unwatch');
       const input = options(args.slice(2), ['direction', 'permission']);
       if (!['grant', 'remove'].includes(input.direction) || !Object.hasOwn(WATCHED_PERMISSIONS, input.permission)) {
-        return reply(embeds.error(`Use \`${client.prefix}antinuke permissions unwatch <grant|remove> <permission>\`.`));
+        return help(message, client, 'permissions-unwatch');
       }
       if (!cfg.permissionWatches?.[input.direction]?.[input.permission]) {
         return reply(embeds.warn('That permission is not being watched.'));
@@ -159,7 +160,7 @@ module.exports = {
       if (!['grant', 'remove'].includes(input.direction) ||
           !Object.hasOwn(WATCHED_PERMISSIONS, input.permission) ||
           !PUNISHMENTS.includes(input.punishment)) {
-        return reply(embeds.error(`Use \`${client.prefix}antinuke permissions watch <grant|remove> <permission> <${PUNISHMENTS.join('|')}>\`.`));
+        return help(message, client, 'permissions-watch');
       }
       if (input.punishment === 'jail' && !cfg.jailRole) return reply(embeds.error('Configure a jail role first with settings jail set.'));
       cfg.permissionWatches ||= {};
@@ -187,7 +188,7 @@ module.exports = {
       const punishment = input.punishment || current.punishment;
       if (setting === null || detection === null || !Number.isInteger(threshold) || threshold < 1 || threshold > 100 ||
           !PUNISHMENTS.includes(punishment)) {
-        return reply(embeds.error('Use setting:on|off punishment:ban|kick|jail|stripstaff threshold:1-100 command_detection:true|false.'));
+        return help(message, client, sub);
       }
       if (punishment === 'jail' && !cfg.jailRole) return reply(embeds.error('Configure a jail role first with settings jail set.'));
       cfg.modules ||= {};
@@ -206,7 +207,7 @@ module.exports = {
         return reply(embeds.success('Antinuke is disabled.'));
       case 'punishment': {
         const p = (args[1] || '').toLowerCase();
-        if (!PUNISH.includes(p)) return reply(embeds.error(`Options: ${PUNISH.join(', ')}`));
+        if (!PUNISH.includes(p)) return help(message, client, 'punishment');
         cfg.punishment = p; db.save();
         return reply(embeds.success(`Punishment set to **${p}**.`));
       }
@@ -218,7 +219,7 @@ module.exports = {
       case 'limit': {
         const key = args[1], n = parseInt(args[2], 10);
         if (!(key in cfg.limits) || !(n > 0))
-          return reply(embeds.error(`Use: \`${client.prefix}antinuke limit <${Object.keys(cfg.limits).join('|')}> <number>\``));
+          return help(message, client, 'limit');
         cfg.limits[key] = n; db.save();
         return reply(embeds.success(`The **${key}** limit is now **${n}** every 10 seconds.`));
       }

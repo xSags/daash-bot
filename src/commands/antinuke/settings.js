@@ -42,7 +42,7 @@ module.exports = {
     if (!['staff', 'jail'].includes(kind)) return help(message, client, 'settings');
     if (action !== 'set' || !role) return help(message, client, kind);
     if (role.id === message.guild.id) {
-      return message.reply({ embeds: [embeds.error('Use settings <staff|jail> set <role> [on|off].')] });
+      return help(message, client, kind);
     }
     const cfg = db.guild(message.guild.id);
     if (kind === 'jail') {

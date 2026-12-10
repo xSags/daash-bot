@@ -27,10 +27,28 @@ function fixture(id) {
   const message = {
     guild, client, author: { id: 'owner' },
     mentions: { channels: new Collection(), roles: new Collection() },
-    reply: async (payload) => replies.push(payload.embeds[0].data.description),
+    reply: async (payload) => {
+      if (payload.embeds) return replies.push(payload.embeds[0].data.description);
+      replies.push(JSON.stringify(payload.components[0].toJSON()));
+      return { createMessageComponentCollector: () => ({ on() {} }) };
+    },
   };
   return { guild, client, message, bans, replies };
 }
+
+test('antinuke denial uses the antinuke admin warning without requiring Discord administrator', async () => {
+  const { guild, client, message } = fixture('access-notice');
+  let payload;
+  message.reply = async (value) => { payload = value; };
+  message.author.id = 'discord-admin';
+  message.member = { permissions: { has: () => true } };
+  await command.execute(message, [], client);
+  assert.match(JSON.stringify(payload.components[0].toJSON()), /You must be an \*\*antinuke admin\*\*/);
+  assert.deepEqual(payload.allowedMentions, { parse: [] });
+  db.guild(guild.id).admins.push(message.author.id);
+  await command.execute(message, ['enable'], client);
+  assert.equal(db.guild(guild.id).enabled, true);
+});
 
 test('module settings validate threshold and persist without enabling other modules', async () => {
   const { guild, client, message, replies } = fixture('config');

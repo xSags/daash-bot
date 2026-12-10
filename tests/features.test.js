@@ -604,8 +604,8 @@ test('role deletion without a role displays its help and del alias deletes after
     return { createMessageComponentCollector: () => ({ on() {} }) };
   };
   await roleCommand.execute(message, ['delete'], client);
-  assert.match(replies.at(-1).embeds[0].data.description, /`,r delete <role>`/);
-  assert.match(replies.at(-1).embeds[0].data.description, /alias: del/);
+  assert.match(JSON.stringify(replies.at(-1)), /Command: role delete/);
+  assert.match(JSON.stringify(replies.at(-1)), /,r delete <role>/);
   message.reply = originalReply;
   let removed = false;
   const role = { id: 'role', name: 'Test Role', position: 1, managed: false,

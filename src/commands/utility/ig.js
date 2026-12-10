@@ -12,6 +12,15 @@ function count(value) {
   return typeof value === 'string' && /^(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?[KMB]?$/i.test(value) ? value : 'N/A';
 }
 
+function imageUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
 function placeholderImage() {
   const canvas = createCanvas(128, 128);
   const context = canvas.getContext('2d');
@@ -35,17 +44,18 @@ function profileCard(username, profile) {
   const title = name ? `${name}(@${username})` : `@${username}`;
   const stats = `**Posts:** ${count(profile?.media_count)}\n**Following:** ${count(profile?.follows_count)}\n` +
     `**Followers:** ${count(profile?.followers_count)}`;
+  const avatar = imageUrl(profile?.profile_picture_url);
   const box = new ContainerBuilder()
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`### [${title}](${link})`))
     .addSeparatorComponents(new SeparatorBuilder())
     .addSectionComponents(new SectionBuilder()
       .addTextDisplayComponents(new TextDisplayBuilder().setContent(stats))
-      .setThumbnailAccessory(new ThumbnailBuilder().setURL('attachment://instagram-placeholder.png')))
+      .setThumbnailAccessory(new ThumbnailBuilder().setURL(avatar || 'attachment://instagram-placeholder.png')))
     .addTextDisplayComponents(new TextDisplayBuilder().setContent(`-# ${getInstagramEmoji()} Instagram`));
   return {
     flags: MessageFlags.IsComponentsV2,
     components: [box],
-    files: [new AttachmentBuilder(placeholder, { name: 'instagram-placeholder.png' })],
+    ...(avatar ? {} : { files: [new AttachmentBuilder(placeholder, { name: 'instagram-placeholder.png' })] }),
     allowedMentions: { parse: [] },
   };
 }
@@ -99,7 +109,11 @@ module.exports = {
     if (!publicProfile && !metaProfile) {
       return message.reply({ embeds: [embeds.error(publicError.message)], allowedMentions: { parse: [] } });
     }
-    const profile = { ...publicProfile, ...metaProfile };
+    const profile = {
+      ...publicProfile,
+      ...metaProfile,
+      profile_picture_url: imageUrl(metaProfile?.profile_picture_url) || imageUrl(publicProfile?.profile_picture_url),
+    };
     return message.reply(profileCard(profile.username, profile));
   },
 };

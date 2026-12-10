@@ -99,15 +99,14 @@ test('commands with subcommands expose every action in a category selector', asy
   }
 });
 
-test('role alias help lists commands in one embed without a category selector', async () => {
+test('role help uses the command card with a page selector', async () => {
   const { client, message, getPayload } = fixture();
   const role = require('../src/commands/moderation/role');
   await role.execute(message, ['help'], client);
-  const payload = getPayload();
-  assert.equal(payload.embeds[0].data.title, 'Role');
-  assert.match(payload.embeds[0].data.description, /`,r create <name> \[hex\]`/);
-  assert.match(payload.embeds[0].data.description, /`,r delete <role>`/);
-  assert.deepEqual(payload.components || [], []);
+  const payload = JSON.stringify(getPayload().components[0].toJSON());
+  assert.match(payload, /Group Command: role/);
+  assert.match(payload, /role_help/);
+  assert.match(payload, /,r <user> <role>/);
 });
 
 test('role without a role only shows the missing-role warning', async () => {

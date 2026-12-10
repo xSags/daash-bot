@@ -34,7 +34,7 @@ async function getPublicProfile(input, { fetchImpl = globalThis.fetch } = {}) {
   let headFinished = false;
   const parser = new Parser({
     onopentag(name, attributes) {
-      if (name === 'meta' && ['og:title', 'og:description'].includes(attributes.property) && typeof attributes.content === 'string') {
+      if (name === 'meta' && ['og:title', 'og:description', 'og:image'].includes(attributes.property) && typeof attributes.content === 'string') {
         metadata[attributes.property] = attributes.content;
       }
     },
@@ -69,6 +69,7 @@ async function getPublicProfile(input, { fetchImpl = globalThis.fetch } = {}) {
     followers_count: stats[1],
     follows_count: stats[2],
     media_count: stats[3],
+    ...(metadata['og:image'] ? { profile_picture_url: metadata['og:image'] } : {}),
   };
 }
 
@@ -83,7 +84,7 @@ async function getProfile(input, {
   }
   if (!/^\d{1,30}$/.test(accountId)) throw new InstagramError('INSTAGRAM_BUSINESS_ACCOUNT_ID must be numeric.');
   const url = new URL(`https://graph.facebook.com/v27.0/${accountId}`);
-  url.searchParams.set('fields', `business_discovery.username(${username}){username,followers_count,media_count}`);
+  url.searchParams.set('fields', `business_discovery.username(${username}){username,followers_count,media_count,profile_picture_url}`);
   let response;
   try {
     response = await fetchImpl(url, {

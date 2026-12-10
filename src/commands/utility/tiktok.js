@@ -133,7 +133,7 @@ module.exports = {
       const usernameInput = args[0];
       if (!usernameInput) return help(message, client);
       if (args.length !== 1) {
-        return message.reply({ embeds: [embeds.error(`Use \`${client.prefix}tt <username>\`.`)] });
+        return help(message, client);
       }
       let username;
       try {

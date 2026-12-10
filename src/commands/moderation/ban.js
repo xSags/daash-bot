@@ -116,7 +116,7 @@ module.exports = {
     if (!args.length) return help(message, client, 'ban');
 
     const user = await resolveUser(message, args[0]);
-    if (!user) return message.reply({ embeds: [embeds.error('Use `ban <user> [reason]`.')] });
+    if (!user) return help(message, client, 'ban');
     const reason = args.slice(1).join(' ') || 'No reason provided';
     const member = await message.guild.members.fetch(user.id).catch(() => null);
     if (member && member.roles.highest.position >= message.member.roles.highest.position && message.guild.ownerId !== message.author.id)

@@ -2,10 +2,14 @@ const { createCanvas, loadImage } = require('@napi-rs/canvas');
 
 async function loadAvatar(message) {
   const source = message.member || message.author;
-  const url = new URL(source.displayAvatarURL({ extension: 'png', size: 512 }));
+  const url = new URL(source.displayAvatarURL({ extension: 'png', forceStatic: true, size: 512 }));
   if (url.protocol !== 'https:' || url.hostname !== 'cdn.discordapp.com' ||
       url.port || url.username || url.password) throw new Error('Unexpected avatar URL.');
-  const response = await fetch(url, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
+  const response = await fetch(url, {
+    headers: { accept: 'image/png,image/webp,image/jpeg,image/gif' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(10_000),
+  });
   if (!response.ok || !response.body) throw new Error(`Avatar download failed with HTTP ${response.status}.`);
   const reader = response.body.getReader();
   const chunks = [];
@@ -60,15 +64,17 @@ async function renderQuote(message) {
     if (lines.length * fontSize * 1.2 + 150 <= 630 || fontSize <= 28) break;
     fontSize -= 2;
   } while (true);
-  const visible = lines.slice(0, 36);
-  if (lines.length > visible.length) visible[visible.length - 1] += '…';
   const lineHeight = Math.ceil(fontSize * 1.2);
-  canvas.height = Math.max(630, visible.length * lineHeight + 150);
+  const maxLines = Math.floor((630 - 150) / lineHeight);
+  const visible = lines.slice(0, maxLines);
+  if (lines.length > visible.length) visible[visible.length - 1] += '…';
   context = canvas.getContext('2d');
   context.fillStyle = '#000000';
   context.fillRect(0, 0, canvas.width, canvas.height);
   const avatar = await loadAvatar(message);
   const width = 600;
+  context.fillStyle = '#2b2d31';
+  context.fillRect(0, 0, width, canvas.height);
   const scale = Math.max(width / avatar.width, canvas.height / avatar.height);
   const sourceWidth = width / scale;
   const sourceHeight = canvas.height / scale;

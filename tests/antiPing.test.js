@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const { EventEmitter } = require('node:events');
 const { Collection, ChannelType } = require('discord.js');
 
 const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'antiping-test-'));
@@ -14,6 +15,8 @@ const antilink = require('../src/commands/moderation/antilink');
 const autotag = require('../src/commands/utility/autotag');
 const welcomeMemberAdd = require('../src/events/welcomeMemberAdd');
 const sx = require('../src/commands/moderation/sx');
+const role = require('../src/commands/moderation/role');
+const say = require('../src/commands/utility/say');
 let guildNumber = 333333333333333;
 
 after(() => fs.rmSync(temporaryDirectory, { recursive: true, force: true }));
@@ -474,4 +477,75 @@ test('non-owners cannot enable antiping or modify the whitelist', async () => {
   assert.equal(db.guild(f.guild.id).antiping.enabled, false);
   assert.deepEqual(db.guild(f.guild.id).antiping.whitelist, []);
   assert.equal(f.replies.length, 2);
+});
+
+test('sx lists shared exemptions and clears them only after the owner approves', async () => {
+  const f = fixture();
+  const config = db.guild(f.guild.id).antiping;
+  config.whitelist.push(f.userId);
+  await sx.execute(f.message, ['list'], f.client);
+  assert.match(f.replies.at(-1).embeds[0].data.description, new RegExp(f.userId));
+
+  const collector = new EventEmitter();
+  collector.stop = () => {};
+  let prompt;
+  f.message.reply = async (payload) => {
+    prompt = payload;
+    return { createMessageComponentCollector: () => collector, edit: async (value) => { prompt = value; } };
+  };
+  await sx.execute(f.message, ['clear'], f.client);
+  const buttons = prompt.components[1].toJSON().components;
+  assert.deepEqual(buttons.map((button) => button.label), ['Approve', 'Decline']);
+  const collect = collector.listeners('collect')[0];
+  let rejected;
+  await collect({ user: { id: f.userId }, customId: buttons[0].custom_id, reply: async (value) => { rejected = value; } });
+  assert.equal(rejected.ephemeral, true);
+  assert.deepEqual(config.whitelist, [f.userId]);
+  await collect({ user: f.message.author, customId: buttons[0].custom_id, update: async (value) => { prompt = value; } });
+  assert.deepEqual(config.whitelist, []);
+  assert.deepEqual(JSON.parse(fs.readFileSync(process.env.DATA_FILE, 'utf8'))[f.guild.id].antiping.whitelist, []);
+  assert.match(JSON.stringify(prompt.components[0].toJSON()), /Cleared/);
+});
+
+test('sx clear leaves the whitelist intact when declined, expired, or ownership changes', async () => {
+  for (const outcome of ['decline', 'time', 'owner-change']) {
+    const f = fixture();
+    const config = db.guild(f.guild.id).antiping;
+    config.whitelist.push(f.userId);
+    const collector = new EventEmitter();
+    collector.stop = () => {};
+    let prompt;
+    f.message.reply = async (payload) => {
+      prompt = payload;
+      return { createMessageComponentCollector: () => collector, edit: async (value) => { prompt = value; } };
+    };
+    await sx.execute(f.message, ['clear'], f.client);
+    const buttons = prompt.components[1].toJSON().components;
+    if (outcome === 'time') {
+      collector.emit('end', null, 'time');
+    } else {
+      if (outcome === 'owner-change') f.guild.ownerId = f.userId;
+      await collector.listeners('collect')[0]({
+        user: f.message.author,
+        customId: buttons[outcome === 'decline' ? 1 : 0].custom_id,
+        update: async (value) => { prompt = value; },
+      });
+
+    }
+    assert.deepEqual(config.whitelist, [f.userId]);
+    assert.match(JSON.stringify(prompt.components[0].toJSON()), /cancelled|expired|server owner/i);
+  }
+});
+
+test('prefix role and administrator permission failures mention the missing permission', async () => {
+  for (const [command, permission] of [[role, 'manage_roles'], [say, 'administrator']]) {
+    const f = fixture();
+    f.client.commands.set(command.name, command);
+    f.message.member.permissions.has = () => false;
+    f.message.content = `,${command.name}`;
+    await onMessage.execute(f.client, f.message);
+    const payload = f.replies.at(-1);
+    assert.match(JSON.stringify(payload.components[0].toJSON()), new RegExp(`missing.*${permission}`));
+    assert.deepEqual(payload.allowedMentions, { parse: [] });
+  }
 });

@@ -53,7 +53,7 @@ module.exports = {
       return message.reply({ embeds: [embeds.custom().setTitle('Whitelist').setDescription(list)] });
     }
     const user = await resolveUser(message, args[1]);
-    if (!user) return message.reply({ embeds: [embeds.error(`Use: \`${client.prefix}whitelist <add|remove|list> <user>\``)] });
+    if (!user) return help(message, client, cfg.whitelist, sub);
 
     if (sub === 'add') {
       if (cfg.whitelist.includes(user.id)) return message.reply({ embeds: [embeds.warn(`${user} is already whitelisted.`)] });

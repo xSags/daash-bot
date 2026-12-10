@@ -12,6 +12,8 @@ module.exports = {
       }
     }
     if (message.author?.bot || !message.guild || !message.content) return;
+    // Embed/link-preview updates fire messageUpdate without an edit and would rerun the command.
+    if (_oldMessage.content == null || _oldMessage.content === message.content) return;
     await executeCommand(client, message);
   },
 };

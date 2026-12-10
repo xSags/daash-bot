@@ -1,14 +1,23 @@
-const { interactionContext } = require('../utils/slash');
+const { categorizedRoute, interactionContext } = require('../utils/slash');
 const embeds = require('../utils/embeds');
 const { MessageFlags } = require('discord.js');
 const db = require('../utils/db');
 const { access } = require('../utils/restrictedCommands');
+const { permissionDenied } = require('../utils/presentation');
 
 module.exports = {
   name: 'interactionCreate',
   async execute(client, interaction) {
     if (!interaction.isChatInputCommand()) return;
-    const command = client.commands.get(interaction.commandName);
+    let route;
+    try {
+      route = categorizedRoute(interaction, client);
+    } catch (error) {
+      console.error('Could not resolve slash command category:', error);
+      await interaction.reply({ embeds: [embeds.error('Command configuration is unavailable.')], ephemeral: true });
+      return;
+    }
+    const command = route?.command || client.commands.get(interaction.commandName);
     if (!command) {
       await interaction.reply({ embeds: [embeds.error('Command unavailable.')], ephemeral: true });
       return;
@@ -25,11 +34,13 @@ module.exports = {
         await interaction.editReply({ embeds: [embeds.error(restriction.reason)], allowedMentions: { parse: [] } });
         return;
       }
-      if (command.permissions && !interaction.member.permissions.has(command.permissions)) {
-        await interaction.editReply({ embeds: [embeds.error('You do not have permission to use this command.')] });
+      const permissions = route?.permissions || command.permissions;
+      if (permissions && !interaction.member.permissions.has(permissions)) {
+        await interaction.editReply(permissionDenied({ author: interaction.user }, permissions) ||
+          { embeds: [embeds.error('You do not have permission to use this command.')] });
         return;
       }
-      const { message, args } = interactionContext(interaction, client);
+      const { message, args } = interactionContext(interaction, client, route);
       await command.execute(message, args, client);
     } catch (error) {
       console.error(error);

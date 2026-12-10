@@ -36,6 +36,30 @@ const reasonOption = {
 };
 
 const definitions = {
+  play: {
+    options: [{
+      type: ApplicationCommandOptionType.String,
+      name: 'query',
+      description: 'Spotify link or song search text',
+      required: true,
+    }],
+  },
+  skip: { options: [] },
+  stop: { options: [] },
+  pause: { options: [] },
+  resume: { options: [] },
+  volume: {
+    options: [{
+      type: ApplicationCommandOptionType.Integer,
+      name: 'volume',
+      description: 'Volume from 0 to 100',
+      required: true,
+      min_value: 0,
+      max_value: 100,
+    }],
+  },
+  queue: { options: [] },
+  leave: { options: [] },
   language: { options: [] },
   quote: {
     options: [{ type: ApplicationCommandOptionType.String, name: 'message_id', description: 'Message ID in this channel' }],
@@ -363,6 +387,7 @@ const definitions = {
       { name: 'add', description: 'Exempt a member from antiping and antilink', options: [userOption()] },
       { name: 'remove', description: 'Remove a member from the shared filter whitelist', options: [userOption()] },
       { name: 'list', description: 'List shared antiping and antilink exemptions', options: [] },
+      { name: 'clear', description: 'Clear shared antiping and antilink exemptions', options: [] },
     ],
     permissions: PermissionFlagsBits.ManageGuild,
   },
@@ -561,6 +586,94 @@ function toSlashCommand(command) {
   return result;
 }
 
+function categorizedSlashCommands(commands) {
+  const categories = new Map([
+    ['antinuke', { name: 'antinuke', description: 'Antinuke configuration', dm_permission: false, options: [] }],
+    ['moderation', { name: 'moderacion', description: 'Moderation commands', dm_permission: false, options: [] }],
+    ['utility', { name: 'utilidades', description: 'Utility commands', dm_permission: false, options: [] }],
+    ['antiping', { name: 'antiping', description: 'Antiping and shared exemptions', dm_permission: false, options: [] }],
+    ['antilink', { name: 'antilink', description: 'Antilink configuration', dm_permission: false, options: [] }],
+  ]);
+  const routes = new Map();
+  const musicCommands = new Set(['play', 'skip', 'stop', 'pause', 'resume', 'volume', 'queue', 'leave']);
+  for (const command of commands) {
+    const category = ['antiping', 'sx'].includes(command.name) ? 'antiping'
+      : command.name === 'antilink' ? 'antilink' : command.category;
+    const root = categories.get(category);
+    if (!root) throw new Error(`Unknown slash category for "${command.name}": ${category}`);
+    const original = toSlashCommand(command);
+    const definition = definitions[command.name];
+    if (musicCommands.has(command.name)) {
+      let musicGroup = root.options.find((option) =>
+        option.type === ApplicationCommandOptionType.SubcommandGroup && option.name === 'music');
+      if (!musicGroup) {
+        musicGroup = {
+          type: ApplicationCommandOptionType.SubcommandGroup,
+          name: 'music',
+          description: 'Music playback commands',
+          options: [],
+        };
+        root.options.push(musicGroup);
+      }
+      musicGroup.options.push({
+        type: ApplicationCommandOptionType.Subcommand,
+        name: command.name,
+        description: original.description,
+        options: original.options,
+      });
+      const key = `${root.name}:music:${command.name}`;
+      if (routes.has(key)) throw new Error(`Duplicate categorized slash route: ${key}`);
+      routes.set(key, { command, group: null, subcommand: null, permissions: definition.permissions });
+      continue;
+    }
+    const grouped = Boolean(definition.subcommands || definition.groups);
+    const name = ['antiping', 'antilink'].includes(command.name) ? 'configurar' : command.name;
+    const addRoute = (group, subcommand, originalGroup, originalSubcommand) => {
+      const key = `${root.name}:${group || ''}:${subcommand}`;
+      if (routes.has(key)) throw new Error(`Duplicate categorized slash route: ${key}`);
+      routes.set(key, { command, group: originalGroup, subcommand: originalSubcommand,
+        permissions: definition.permissions });
+    };
+    if (!grouped) {
+      root.options.push({ type: ApplicationCommandOptionType.Subcommand, name, description: original.description, options: original.options });
+      addRoute(null, name, null, null);
+      continue;
+    }
+    const options = [];
+    for (const entry of original.options) {
+      if (entry.type === ApplicationCommandOptionType.Subcommand) {
+        options.push(entry);
+        addRoute(name, entry.name, null, entry.name);
+      } else {
+        for (const subcommand of entry.options) {
+          const flatName = `${entry.name}-${subcommand.name}`;
+          options.push({ ...subcommand, name: flatName });
+          addRoute(name, flatName, entry.name, subcommand.name);
+        }
+      }
+    }
+    if (options.length > 25) throw new Error(`Too many subcommands in "${root.name} ${name}".`);
+    root.options.push({ type: ApplicationCommandOptionType.SubcommandGroup, name, description: original.description, options });
+  }
+  const result = [...categories.values()].filter((category) => category.options.length);
+  for (const category of result) {
+    if (category.options.length > 25) throw new Error(`Too many commands in slash category "${category.name}".`);
+    if (new Set(category.options.map((option) => option.name)).size !== category.options.length) {
+      throw new Error(`Duplicate command name in slash category "${category.name}".`);
+    }
+  }
+  return { commands: result, routes };
+}
+
+function categorizedRoute(interaction, client) {
+  if (!['antinuke', 'moderacion', 'utilidades', 'antiping', 'antilink'].includes(interaction.commandName)) return null;
+  const group = interaction.options.getSubcommandGroup(false);
+  const subcommand = interaction.options.getSubcommand(false);
+  if (!subcommand) return null;
+  const { routes } = categorizedSlashCommands(client.commands.values());
+  return routes.get(`${interaction.commandName}:${group || ''}:${subcommand}`) || null;
+}
+
 function optionValue(interaction, name) {
   const option = interaction.options.get(name);
   if (!option || option.value === undefined || option.value === null) return null;
@@ -571,11 +684,11 @@ function optionValue(interaction, name) {
   return String(option.value);
 }
 
-function interactionContext(interaction, client) {
-  const command = client.commands.get(interaction.commandName);
+function interactionContext(interaction, client, route) {
+  const command = route?.command || client.commands.get(interaction.commandName);
   const definition = definitions[command.name] || { options: [] };
-  const subcommand = interaction.options.getSubcommand(false);
-  const group = interaction.options.getSubcommandGroup(false);
+  const subcommand = route ? route.subcommand : interaction.options.getSubcommand(false);
+  const group = route ? route.group : interaction.options.getSubcommandGroup(false);
   const args = [];
 
   if (group) args.push(group);
@@ -603,8 +716,8 @@ function interactionContext(interaction, client) {
     args.push(optionValue(interaction, 'channel'));
   } else if (command.name === 'sx') {
     args.length = 0;
-    if (subcommand === 'list') {
-      args.push('list');
+    if (subcommand === 'list' || subcommand === 'clear') {
+      args.push(subcommand);
     } else {
       args.push(subcommand, optionValue(interaction, 'user'));
     }
@@ -767,4 +880,4 @@ async function registerSlashCommands(client) {
   console.log(`Registered ${commands.length} slash commands in ${client.guilds.cache.size} server(s).`);
 }
 
-module.exports = { interactionContext, registerSlashCommands, toSlashCommand };
+module.exports = { categorizedSlashCommands, categorizedRoute, interactionContext, registerSlashCommands, toSlashCommand };

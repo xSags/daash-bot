@@ -54,7 +54,7 @@ module.exports = {
       return message.reply({ embeds: [embeds.custom().setTitle('Antinuke Administrators').setDescription(list)] });
     }
     const user = await resolveUser(message, args[1]);
-    if (!user) return message.reply({ embeds: [embeds.error(`Use: \`${client.prefix}antinukeadmin <add|remove|list> <user>\``)] });
+    if (!user) return help(message, client, cfg.admins, sub);
 
     if (sub === 'toggle') {
       if (cfg.admins.includes(user.id)) {

@@ -164,7 +164,7 @@ module.exports = {
   usage: 'unban <user|all> [reason]',
   permissions: PermissionFlagsBits.BanMembers,
   async execute(message, args, client) {
-    if (!args.length) return message.reply(commandHelp({
+    const help = () => message.reply(commandHelp({
       title: 'Command: unban',
       description: 'Unban a user',
       permission: 'Ban Members',
@@ -173,6 +173,7 @@ module.exports = {
       example: `${client.prefix}unban 123456789012345678 Forgiven`,
       module: 'moderation',
     }));
+    if (!args.length) return help();
     if (args[0].toLowerCase() === 'all') {
       if (message.author.id !== message.guild.ownerId) {
         return message.reply({ embeds: [embeds.error('Only the server owner can use `unban all`.')] });
@@ -180,7 +181,7 @@ module.exports = {
       return confirmUnbanAll(message);
     }
     const user = await resolveUser(message, args[0]);
-    if (!user) return message.reply({ embeds: [embeds.error('Use `unban <id>`.')] });
+    if (!user) return help();
     const cfg = db.guild(message.guild.id);
     if (Object.hasOwn(cfg.hardbans || {}, user.id)) {
       if (!canManageHardban(message.guild, message.author.id)) {

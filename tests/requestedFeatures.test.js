@@ -49,8 +49,8 @@ function messageFixture(id = 'guild') {
   return { message, client, guild, sent };
 }
 
-function instagramPage(username, name = 'Profile Name') {
-  return new Response(`<html><head><meta content="${name} (&#064;${username}) &#x2022; Instagram photos and videos" property="og:title"><meta property="og:description" content="89K Followers, 229 Following, 1 Posts - See Instagram photos and videos from ${name} (&#064;${username})"></head></html>`,
+function instagramPage(username, name = 'Profile Name', image = '') {
+  return new Response(`<html><head><meta content="${name} (&#064;${username}) &#x2022; Instagram photos and videos" property="og:title"><meta property="og:description" content="89K Followers, 229 Following, 1 Posts - See Instagram photos and videos from ${name} (&#064;${username})">${image ? `<meta property="og:image" content="${image}">` : ''}</head></html>`,
     { headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
@@ -119,6 +119,22 @@ test('prefix quote renders a replied-to message into a PNG and checks history pe
   }
 });
 
+test('prefix quote renders text entered with the command as the invoking user', async () => {
+  const { message, client, sent } = messageFixture('quote-text');
+  const avatar = createCanvas(2, 2).toBuffer('image/png');
+  const originalFetch = global.fetch;
+  global.fetch = async () => new Response(avatar);
+  try {
+    message.content = ',quote Jaja un día';
+    message.member = null;
+    message.author.displayAvatarURL = () => 'https://cdn.discordapp.com/avatars/1/2.png';
+    await onMessage.execute(client, message);
+    assert.deepEqual([...sent[0].files[0].attachment.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
 test('quote uses the selected member avatar, display name and tag in the requested layout', async () => {
   const avatar = createCanvas(16, 16);
   const avatarContext = avatar.getContext('2d');
@@ -163,7 +179,7 @@ test('quote uses the selected member avatar, display name and tag in the request
     const changedAttribution = changed.context.getImageData(610, 300, 540, 130).data;
     assert.notDeepEqual(firstAttribution, changedAttribution);
     const long = await pixels({ ...selected, content: Array(30).fill('Long message').join('\n') });
-    assert.ok(long.image.height > 630);
+    assert.equal(long.image.height, 630);
   } finally {
     global.fetch = originalFetch;
   }
@@ -177,6 +193,29 @@ test('quote fails instead of producing an image without the selected avatar', as
       content: 'hello',
       author: { username: 'account', displayAvatarURL: () => 'https://cdn.discordapp.com/avatars/1/2.png' },
     }), /Avatar download failed/);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('quote renders transparent avatars on a visible background instead of black', async () => {
+  const avatar = createCanvas(2, 2).toBuffer('image/png');
+  const originalFetch = global.fetch;
+  global.fetch = async () => new Response(avatar);
+  try {
+    const png = await renderQuote({
+      content: 'hello',
+      author: {
+        username: 'account',
+        displayAvatarURL: () => 'https://cdn.discordapp.com/avatars/1/2.png',
+      },
+    });
+    const image = await loadImage(png);
+    const canvas = createCanvas(image.width, image.height);
+    const context = canvas.getContext('2d');
+    context.drawImage(image, 0, 0);
+    const pixel = context.getImageData(100, 300, 1, 1).data;
+    assert.ok(pixel[0] > 0 || pixel[1] > 0 || pixel[2] > 0);
   } finally {
     global.fetch = originalFetch;
   }
@@ -228,6 +267,7 @@ test('Instagram validates usernames and uses Meta without exposing the token in 
       assert.equal(url.href.includes('test-token'), false);
       assert.equal(options.headers.authorization, 'Bearer test-token');
       assert.equal(options.redirect, 'error');
+      assert.match(url.searchParams.get('fields'), /profile_picture_url/);
       return { ok: true, json: async () => ({ business_discovery: { username: 'user', followers_count: 7 } }) };
     },
   });
@@ -327,9 +367,53 @@ test('Instagram public profile metadata is parsed without inventing exact counts
     },
   });
   assert.deepEqual(profile, { username: 'user', name: 'Sagss & R', followers_count: '89K', follows_count: '229', media_count: '1' });
+  const withImage = await instagram.getPublicProfile('user', {
+    fetchImpl: async () => instagramPage('user', 'Name', 'https://cdn.example/avatar.jpg?a=1&amp;b=2'),
+  });
+  assert.equal(withImage.profile_picture_url, 'https://cdn.example/avatar.jpg?a=1&b=2');
   await assert.rejects(instagram.getPublicProfile('user', { fetchImpl: async () => instagramPage('other') }), /did not provide public details/);
   await assert.rejects(instagram.getPublicProfile('user', { fetchImpl: async () => new Response('rate limited', { status: 429 }) }), /rate-limited/);
   await assert.rejects(instagram.getPublicProfile('user', { fetchImpl: async () => new Response('<html><head></head></html>', { headers: { 'content-type': 'text/html' } }) }), /did not provide public details/);
+});
+
+test('Instagram profile card uses an available profile image and rejects unsafe image URLs', async () => {
+  const { message, sent } = messageFixture('instagram-images');
+  const originalFetch = global.fetch;
+  const originalToken = process.env.INSTAGRAM_ACCESS_TOKEN;
+  const originalAccount = process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
+  process.env.INSTAGRAM_ACCESS_TOKEN = 'test-token';
+  process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID = '123';
+  try {
+    global.fetch = async (url) => url.hostname === 'www.instagram.com'
+      ? instagramPage('user', 'Name', 'https://cdn.example/public.jpg')
+      : { ok: true, json: async () => ({ business_discovery: {
+        username: 'user', profile_picture_url: 'https://cdn.example/meta.jpg',
+      } }) };
+    await ig.execute(message, ['user']);
+    assert.equal(sent.at(-1).components[0].toJSON().components[2].accessory.media.url, 'https://cdn.example/meta.jpg');
+    assert.equal(sent.at(-1).files, undefined);
+
+    global.fetch = async (url) => url.hostname === 'www.instagram.com'
+      ? instagramPage('user', 'Name', 'https://cdn.example/public.jpg')
+      : { ok: true, json: async () => ({ business_discovery: {
+        username: 'user', profile_picture_url: 'http://example.com/unsafe.jpg',
+      } }) };
+    await ig.execute(message, ['user']);
+    assert.equal(sent.at(-1).components[0].toJSON().components[2].accessory.media.url, 'https://cdn.example/public.jpg');
+
+    delete process.env.INSTAGRAM_ACCESS_TOKEN;
+    delete process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
+    global.fetch = async () => instagramPage('user', 'Name', 'http://example.com/unsafe.jpg');
+    await ig.execute(message, ['user']);
+    assert.equal(sent.at(-1).components[0].toJSON().components[2].accessory.media.url, 'attachment://instagram-placeholder.png');
+    assert.equal(sent.at(-1).files[0].name, 'instagram-placeholder.png');
+  } finally {
+    global.fetch = originalFetch;
+    if (originalToken === undefined) delete process.env.INSTAGRAM_ACCESS_TOKEN;
+    else process.env.INSTAGRAM_ACCESS_TOKEN = originalToken;
+    if (originalAccount === undefined) delete process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID;
+    else process.env.INSTAGRAM_BUSINESS_ACCOUNT_ID = originalAccount;
+  }
 });
 
 test('Instagram embed combines public profile details and verified Meta counts without inventing privacy', async () => {

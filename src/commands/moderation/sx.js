@@ -1,7 +1,8 @@
-const { PermissionFlagsBits } = require('discord.js');
+const { ActionRowBuilder, ButtonBuilder, ButtonStyle, ComponentType, PermissionFlagsBits } = require('discord.js');
+const { randomUUID } = require('node:crypto');
 const embeds = require('../../utils/embeds');
 const db = require('../../utils/db');
-const { commandHelp } = require('../../utils/presentation');
+const { commandHelp, notice } = require('../../utils/presentation');
 
 const USER_ID_PATTERN = /^\d{15,22}$/;
 
@@ -12,7 +13,7 @@ function help(message, client) {
     permission: 'Server Owner',
     aliases: 'n/a',
     information: 'Mention a member or use their ID.',
-    syntax: `${client.prefix}sx <member> | ${client.prefix}sx remove <member> | ${client.prefix}sx list`,
+    syntax: `${client.prefix}sx <member> | ${client.prefix}sx remove <member> | ${client.prefix}sx list | ${client.prefix}sx clear`,
     example: `${client.prefix}sx @member`,
     module: 'moderation',
   }));
@@ -32,10 +33,67 @@ async function resolveMember(message, value) {
   }
 }
 
+async function confirmClear(message) {
+  const id = `sx-clear:${randomUUID()}`;
+  const prompt = notice(message, 'Are you sure that you want to clear the **antiping and antilink whitelist**?', { warning: true });
+  prompt.components.push(new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`${id}:approve`).setLabel('Approve').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`${id}:decline`).setLabel('Decline').setStyle(ButtonStyle.Danger),
+  ));
+  const sent = await message.reply(prompt);
+  const collector = sent.createMessageComponentCollector({
+    componentType: ComponentType.Button,
+    time: 30_000,
+    filter: (component) => component.customId === `${id}:approve` || component.customId === `${id}:decline`,
+  });
+  let finished = false;
+  collector.on('collect', async (component) => {
+    try {
+      if (component.user.id !== message.author.id) {
+        return await component.reply({ content: 'Only the command author can confirm this action.', ephemeral: true });
+      }
+      if (finished) return;
+      finished = true;
+      if (component.customId === `${id}:decline`) {
+        await component.update(notice(message, 'Whitelist clearing cancelled.'));
+      } else if (component.user.id !== message.guild.ownerId) {
+        await component.update(notice(message, 'Only the server owner can clear the whitelist.', { warning: true }));
+      } else {
+        const config = db.guild(message.guild.id).antiping;
+        const previous = config.whitelist;
+        config.whitelist = [];
+        try {
+          db.save();
+        } catch (error) {
+          config.whitelist = previous;
+          throw error;
+        }
+        await component.update(notice(message, 'Cleared the **antiping and antilink whitelist**.', { success: true }));
+      }
+      collector.stop('finished');
+    } catch (error) {
+      console.error('Could not complete sx clear confirmation:', error);
+      const payload = notice(message, 'Could not complete the whitelist confirmation. Check the bot logs.', { warning: true });
+      if (component.replied || component.deferred) {
+        await component.editReply(payload).catch((replyError) => console.error('Could not report sx clear failure:', replyError));
+      } else {
+        await component.update(payload).catch((replyError) => console.error('Could not report sx clear failure:', replyError));
+      }
+      collector.stop('error');
+    }
+  });
+  collector.on('end', (_collected, reason) => {
+    if (reason === 'time') {
+      sent.edit(notice(message, 'Confirmation expired. The whitelist was not cleared.', { warning: true }))
+        .catch((error) => console.error('Could not expire sx clear confirmation:', error));
+    }
+  });
+}
+
 module.exports = {
   name: 'sx',
   description: 'Manage the shared antiping and antilink whitelist',
-  usage: 'sx <member|remove|list>',
+  usage: 'sx <member|remove|list|clear>',
   permissions: PermissionFlagsBits.ManageGuild,
   async execute(message, args, client) {
     if (message.author.id !== message.guild.ownerId) {
@@ -44,8 +102,12 @@ module.exports = {
     if (!args.length || args[0].toLowerCase() === 'help') return help(message, client);
 
     const first = args[0].toLowerCase();
-    const action = ['add', 'remove', 'list'].includes(first) ? first : 'add';
+    const action = ['add', 'remove', 'list', 'clear'].includes(first) ? first : 'add';
     const config = db.guild(message.guild.id).antiping;
+    if (action === 'clear') {
+      if (args.length > 1) return help(message, client);
+      return confirmClear(message);
+    }
     if (action === 'list') {
       if (args.length > 1) return help(message, client);
       const members = config.whitelist.map((id) => `<@${id}>`).join('\n') || 'No members are whitelisted.';

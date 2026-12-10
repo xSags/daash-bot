@@ -94,7 +94,7 @@ function publicBadges(user) {
 
 module.exports = {
   name: 'userinfo',
-  aliases: ['ui', 'whois', 'uid'],
+  aliases: ['ui', 'whois', 'uid', 'user'],
   description: 'Show public account and current-server profile information',
   usage: 'userinfo [user ID|mention]',
   async execute(message, args) {

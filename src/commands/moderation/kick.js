@@ -35,7 +35,7 @@ module.exports = {
       return help(message, client, action === 'message' && args[1]?.toLowerCase() === 'view' ? 'message-view' : action);
     }
     const member = message.mentions.members.first() || (await message.guild.members.fetch(args[0]).catch(() => null));
-    if (!member) return message.reply({ embeds: [embeds.error('Use `kick <user> [reason]`.')] });
+    if (!member) return help(message, client, 'kick');
     if (member.roles.highest.position >= message.member.roles.highest.position && message.guild.ownerId !== message.author.id)
       return message.reply({ embeds: [embeds.error('You cannot kick someone with an equal or higher role.')] });
     const reason = args.slice(1).join(' ') || 'No reason provided';

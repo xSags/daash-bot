@@ -2,11 +2,18 @@ const embeds = require('../utils/embeds');
 const db = require('../utils/db');
 const { access } = require('../utils/restrictedCommands');
 const { handleAfkMessage } = require('../utils/afk');
+const { permissionDenied } = require('../utils/presentation');
 
 const LINK_PATTERN = /(?:https?:\/\/|www\.)\S+|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?:\/\S*)?/i;
+const executedCommands = new Set();
 
 async function executeCommand(client, message) {
   if (!message.content.startsWith(client.prefix)) return;
+  if (message.id) {
+    if (executedCommands.has(message.id)) return;
+    executedCommands.add(message.id);
+    setTimeout(() => executedCommands.delete(message.id), 60_000);
+  }
   const cfg = db.guild(message.guild.id);
   const args = message.content.slice(client.prefix.length).trim().split(/\s+/);
   const name = args.shift().toLowerCase();
@@ -29,7 +36,8 @@ async function executeCommand(client, message) {
     return commandMessage.reply({ embeds: [embeds.error(restriction.reason)], allowedMentions: { parse: [] } });
   }
   if (cmd.permissions && !restriction.delegated && !message.member.permissions.has(cmd.permissions)) {
-    return commandMessage.reply({ embeds: [embeds.error('You do not have permission to use this command.')] });
+    return commandMessage.reply(permissionDenied(message, cmd.permissions) ||
+      { embeds: [embeds.error('You do not have permission to use this command.')] });
   }
   try {
     await cmd.execute(commandMessage, args, client);
@@ -45,8 +53,13 @@ module.exports = {
   async execute(client, message) {
     if (message.author.bot || !message.guild) return;
     const cfg = db.guild(message.guild.id);
+    const commandName = message.content.startsWith(client.prefix)
+      ? message.content.slice(client.prefix.length).trim().split(/\s+/, 1)[0].toLowerCase()
+      : '';
+    const isMusicPlayCommand = commandName === 'play' || commandName === 'p';
     const filterWhitelisted = cfg.antiping.whitelist.includes(message.author.id);
-    if (cfg.antilink.enabled && !filterWhitelisted && LINK_PATTERN.test(message.content)) {
+    if (cfg.antilink.enabled && !filterWhitelisted && !isMusicPlayCommand &&
+        LINK_PATTERN.test(message.content)) {
       try {
         await message.delete();
       } catch (error) {

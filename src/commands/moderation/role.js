@@ -4,6 +4,7 @@ const { resolveUser } = require('../../utils/resolve');
 const { recordCommand } = require('../../utils/antinukeEngine');
 const { commandHelp, notice } = require('../../utils/presentation');
 const db = require('../../utils/db');
+const { helpMenu } = require('../../utils/helpMenu');
 
 function roleIconHelp(message, client) {
   const prefix = client.prefix;
@@ -18,17 +19,23 @@ function roleIconHelp(message, client) {
   }));
 }
 
-function help(message, client) {
+function help(message, client, initial = 'role') {
   const prefix = client.prefix;
-  const description = [
-    'Toggle a role for a member, or create, delete, or set a role icon.',
-    '',
-    `\`${prefix}r <user> <role>\` — Add or remove a role.`,
-    `\`${prefix}r create <name> [hex]\` — Create a role (alias: make).`,
-    `\`${prefix}r delete <role>\` — Delete a role (alias: del).`,
-    `\`${prefix}r icon <emoji> <role>\` — Set a role icon.`,
-  ].join('\n');
-  return message.reply({ embeds: [embeds.custom().setTitle('Role').setDescription(description)] });
+  const pages = [
+    { value: 'role', label: 'role', title: 'Group Command: role', aliases: '`r`',
+      description: 'Manage server roles. Create, delete, assign or customize roles.',
+      syntax: `${prefix}r <user> <role>`, example: `${prefix}r @user Member` },
+    { value: 'create', label: 'role create', title: 'Command: role create', aliases: '`make`',
+      description: 'Create a role with an optional color.',
+      syntax: `${prefix}r create <name> [hex]`, example: `${prefix}r create jon #ff0000` },
+    { value: 'delete', label: 'role delete', title: 'Command: role delete', aliases: '`del`',
+      description: 'Delete a server role.',
+      syntax: `${prefix}r delete <role>`, example: `${prefix}r delete @Member` },
+    { value: 'icon', label: 'role icon', title: 'Command: role icon',
+      description: 'Set an icon for a role.',
+      syntax: `${prefix}r icon <emoji> <role>`, example: `${prefix}r icon 🚀 Owner` },
+  ].map((page) => ({ permission: '⚠️ Manage Roles', ...page }));
+  return helpMenu(message, { id: 'role_help', pages, initial, module: 'moderation', usePageLabel: true });
 }
 
 function findRole(message, args) {
@@ -58,7 +65,7 @@ module.exports = {
       return help(message, client);
     }
     if (['delete', 'del'].includes(args[0].toLowerCase())) {
-      if (!args[1]) return help(message, client);
+      if (!args[1]) return help(message, client, 'delete');
       const role = findRole(message, args.slice(1));
       if (!role) return message.reply(notice(message, 'Role not found.', { warning: true }));
       if (!canManageRole(message, role, message.member)) return message.reply(notice(message, 'You or the bot cannot manage that role.', { warning: true }));
@@ -121,7 +128,7 @@ module.exports = {
       return message.reply(notice(message, `Updated ${role} **role icon** to ${emoji}`, { success: true }));
     }
     if (['create', 'make'].includes(args[0].toLowerCase())) {
-      if (!args[1]) return help(message, client);
+      if (!args[1]) return help(message, client, 'create');
       const parts = args.slice(1);
       const last = parts.at(-1);
       const color = /^#[\da-f]{6}$/i.test(last) ? parts.pop() : undefined;

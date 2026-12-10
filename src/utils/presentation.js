@@ -1,4 +1,4 @@
-const { ContainerBuilder, MessageFlags, SeparatorBuilder, TextDisplayBuilder } = require('discord.js');
+const { ContainerBuilder, MessageFlags, PermissionFlagsBits, SeparatorBuilder, TextDisplayBuilder } = require('discord.js');
 
 function container(...components) {
   const box = new ContainerBuilder();
@@ -8,6 +8,12 @@ function container(...components) {
 
 function notice(message, text, { success = false, warning = false } = {}) {
   return container(`${success ? '✅ ' : warning ? '⚠️ ' : ''}<@${message.author.id}>: ${text}`);
+}
+
+function permissionDenied(message, permission) {
+  const name = permission === PermissionFlagsBits.ManageRoles ? 'manage_roles'
+    : permission === PermissionFlagsBits.Administrator ? 'administrator' : null;
+  return name ? notice(message, `You're **missing** permission:\n\`${name}\``, { warning: true }) : null;
 }
 
 function commandHelp({ title, description, permission, aliases, cooldown, information, syntax, example, module, page }) {
@@ -20,4 +26,4 @@ function commandHelp({ title, description, permission, aliases, cooldown, inform
   return { flags: MessageFlags.IsComponentsV2, components: [box], allowedMentions: { parse: [] } };
 }
 
-module.exports = { container, notice, commandHelp };
+module.exports = { container, notice, permissionDenied, commandHelp };

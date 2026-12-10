@@ -1,5 +1,6 @@
 const embeds = require('../../utils/embeds');
 const db = require('../../utils/db');
+const { commandHelp } = require('../../utils/presentation');
 
 module.exports = {
   name: 'help',
@@ -14,15 +15,15 @@ module.exports = {
       const c = client.commands.get(name) || client.commands.get(client.aliases.get(name)) ||
         client.commands.get(aliases && Object.hasOwn(aliases, name) ? aliases[name] : undefined);
       if (!c) return message.reply({ embeds: [embeds.error('Command not found.')] });
-      return message.reply({
-        embeds: [embeds.custom().setTitle(`${c.category} Command: ${c.name}`)
-          .setDescription(c.description || 'No description')
-          .addFields(
-            { name: 'Aliases', value: c.aliases?.join(', ') || 'None' },
-            { name: 'Syntax', value: `\`${p}${c.usage || c.name}\`` },
-            { name: 'Example', value: `\`${p}${c.usage || c.name}\`` },
-          )],
-      });
+      return message.reply(commandHelp({
+        title: `Command: ${c.name}`,
+        description: c.description || 'No description',
+        permission: c.permissions ? '⚠️ Permission required' : undefined,
+        aliases: c.aliases?.map((alias) => `\`${alias}\``).join(', '),
+        syntax: `${p}${c.usage || c.name}`,
+        example: `${p}${c.usage || c.name}`,
+        module: c.category || 'utility',
+      }));
     }
     return message.reply({
       content: `<@${message.author.id}>: ***join the discord server*** @ https://discord.gg/daash`,

@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Collection, UserFlagsBitField } = require('discord.js');
 const userinfo = require('../src/commands/utility/userinfo');
+const { executeCommand } = require('../src/events/messageCreate');
 
 const userId = '123456789012345678';
 
@@ -74,6 +75,18 @@ function fixture({ member = true, userBanner = 'https://cdn.example/user-banner.
     user,
   };
 }
+
+test('prefix user dispatches to the user profile command', async () => {
+  const f = fixture();
+  f.message.content = ',user';
+  f.message.channel = { send: async (payload) => { f.replies.push(payload); return payload; } };
+  f.client.prefix = ',';
+  f.client.commands = new Collection([[userinfo.name, userinfo]]);
+  f.client.aliases = new Collection(userinfo.aliases.map((alias) => [alias, userinfo.name]));
+  await executeCommand(f.client, f.message);
+  assert.equal(f.replies.length, 1);
+  assert.match(f.replies[0].embeds[0].toJSON().description, /@profile\\_user/);
+});
 
 test('uid shows public badges, profile details, and boost tenure without sending the server banner', async () => {
   const f = fixture();
