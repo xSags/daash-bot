@@ -28,11 +28,9 @@ For optional Instagram Business Discovery, add `INSTAGRAM_ACCESS_TOKEN` and `INS
 
 For Last.fm authorization, add `LASTFM_API_KEY` and `LASTFM_API_SECRET` from your Last.fm API account to the private `.env` file. Do not share or commit these credentials. The bot keeps temporary authorization tokens and linked usernames in its persistent bot data; it does not store Last.fm session keys.
 
-Copy `.env.example` to `.env` and set `DISCORD_TOKEN` (or the supported legacy `TOKEN`) before starting the bot. Run it with `docker compose up -d --build`; use `docker compose logs -f bot` to view its logs and `docker compose down` to stop it. The `bot-data` volume stores persistent server data.
-
 ## Sparked Host
 
-El bot funciona como un servidor de **Node.js 22** y no necesita exponer un puerto web.
+El bot está preparado exclusivamente para ejecutarse en Sparked Host como un servidor de **Node.js 22**. No necesita un puerto web.
 
 1. Sube el repositorio completo al servidor, excluyendo `node_modules` y `.env`.
 2. En la configuración del servidor selecciona la imagen/egg de Node.js 22.
@@ -42,8 +40,9 @@ El bot funciona como un servidor de **Node.js 22** y no necesita exponer un puer
    - `DISCORD_TOKEN`: token privado del bot de Discord.
    - `PREFIX`: `,` (opcional si quieres conservar el prefijo predeterminado).
    - `OWNER_ID`: tu ID de usuario de Discord.
-   - `DATA_FILE`: `./data/data.json` para conservar la configuración del bot.
+   - `DATA_FILE`: `./data/data.json` (opcional; es la ruta usada de forma predeterminada).
+   - `NODE_ENV`: `production`.
 6. Añade `DISABLE_LASTFM=true` si no vas a configurar `LASTFM_API_KEY` y `LASTFM_API_SECRET`.
 7. Guarda los cambios, instala las dependencias e inicia el servidor. En consola debe aparecer `Connected as ...`.
 
-No guardes el token dentro del repositorio ni en archivos `.env` subidos al host; usa las variables del panel. En el portal de Discord, habilita para el bot los intents **Server Members Intent** y **Message Content Intent**. Si instalas o actualizas el repositorio conservando los archivos del servidor, mantén el directorio `data`, ya que contiene la configuración persistente.
+No guardes el token dentro del repositorio ni en archivos `.env` subidos al host; usa las variables del panel. En el portal de Discord, habilita para el bot los intents **Server Members Intent** y **Message Content Intent**. Si instalas o actualizas el repositorio, conserva el directorio `data`, ya que contiene la configuración persistente. El bot lo crea automáticamente y guarda su configuración en `data/data.json`.

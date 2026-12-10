@@ -1,7 +1,7 @@
 const fs = require('fs');
 const path = require('path');
 
-const FILE = process.env.DATA_FILE || path.join(__dirname, '..', '..', 'data.json');
+const FILE = process.env.DATA_FILE || path.join(__dirname, '..', '..', 'data', 'data.json');
 let data = {};
 try {
   data = JSON.parse(fs.readFileSync(FILE, 'utf8'));
