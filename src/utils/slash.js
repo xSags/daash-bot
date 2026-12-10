@@ -143,6 +143,10 @@ const definitions = {
       ],
     }],
   },
+  setup: {
+    options: [],
+    permissions: PermissionFlagsBits.Administrator,
+  },
   ticket: {
     permissions: PermissionFlagsBits.ManageChannels,
     subcommands: [{ name: 'setup', description: 'Create the ticket panel', options: [] }],
